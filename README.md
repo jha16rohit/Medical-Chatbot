@@ -1,323 +1,296 @@
-# Medical Chatbot
+# Medical Chatbot — AI-Powered Medical Information Assistant
 
-A **RAG (Retrieval-Augmented Generation) based Medical Chatbot** built with **Flask** and **LangChain**. It answers medical questions by retrieving relevant passages from a medical encyclopedia (PDF) stored as vector embeddings in **Pinecone**, then generating a concise answer using **Google Gemini**.
+![Python](https://img.shields.io/badge/Python-3.10-blue)
+![Flask](https://img.shields.io/badge/Flask-Backend-black)
+![LangChain](https://img.shields.io/badge/LangChain-RAG-green)
+![Gemini](https://img.shields.io/badge/Google-Gemini-blue)
+![Pinecone](https://img.shields.io/badge/Pinecone-Vector_Database-purple)
+![License](https://img.shields.io/badge/License-Apache_2.0-orange)
 
-> **Disclaimer:** This chatbot is for educational and informational purposes only. It is **not** a substitute for professional medical advice, diagnosis, or treatment. Always consult a qualified healthcare provider.
+An AI-powered medical information chatbot built using **Retrieval-Augmented Generation (RAG)**, **Google Gemini**, **LangChain**, **Hugging Face embeddings**, **Pinecone**, and **Flask**. The application retrieves relevant passages from a medical encyclopedia and uses them to generate concise, context-aware answers through a web-based chat interface.
 
----
+**Project status:** Functional RAG prototype intended for local development, learning and portfolio demonstration. No public deployment is currently maintained.
+
+> **Medical disclaimer:** This project is for educational and informational purposes only. It is not clinically validated and must not be used as a substitute for professional medical advice, diagnosis or treatment. Do not submit confidential patient information.
 
 ## Table of Contents
 
-- [What This Project Does](#what-this-project-does)
-- [Features](#features)
-- [How It Works](#how-it-works)
-- [Tech Stack & Libraries Used](#tech-stack--libraries-used)
+- [Project Overview](#project-overview)
+- [Key Features](#key-features)
+- [System Architecture](#system-architecture)
+- [Technical Configuration](#technical-configuration)
+- [Technology Stack](#technology-stack)
 - [Project Structure](#project-structure)
-- [Requirements](#requirements)
-- [Setup & Installation](#setup--installation)
+- [Installation and Setup](#installation-and-setup)
 - [Environment Variables](#environment-variables)
 - [Building the Vector Index](#building-the-vector-index)
 - [Running the Application](#running-the-application)
 - [API Endpoints](#api-endpoints)
-- [Deployment](#deployment)
+- [Example Interaction](#example-interaction)
 - [Research Notebook](#research-notebook)
+- [Limitations and Future Improvements](#limitations-and-future-improvements)
 - [License](#license)
 - [Author](#author)
 
----
+## Project Overview
 
-## What This Project Does
+General-purpose language models may generate unsupported medical information. This project explores a retrieval-based approach in which a language model receives relevant reference passages before answering a question. The knowledge base is a 637-page PDF of the *Gale Encyclopedia of Medicine* (`data/Medical_book.pdf`).
 
-- Loads a medical reference book (`data/Medical_book.pdf` — the *Gale Encyclopedia of Medicine*, 637 pages) using LangChain document loaders.
-- Cleans document metadata and splits the text into overlapping chunks (500 characters, 20 overlap).
-- Converts each chunk into a 384-dimensional vector using the HuggingFace `all-MiniLM-L6-v2` sentence-transformer model.
-- Stores and indexes those vectors in a **Pinecone** serverless vector database.
-- On each user question, retrieves the top 3 most similar chunks and passes them as context to **Google Gemini**, which generates a short, concise answer (max 3 sentences).
-- Serves a chat UI through a **Flask** web application with a responsive Bootstrap-based interface.
+The project demonstrates document ingestion, text preprocessing, semantic embeddings, vector indexing, similarity search, prompt engineering, LLM integration and full-stack Python application development. It uses an existing language model and does not train a new medical model.
 
-## Features
+## Key Features
 
-- 🩺 Medical question answering grounded in a real medical encyclopedia (RAG).
-- 🔎 Semantic search over the knowledge base using Pinecone cosine similarity.
-- 🤖 Google Gemini LLM with a strict "answer only from context" system prompt.
-- 💬 Chat-style web UI (Bootstrap 4 + jQuery) with message timestamps and avatars.
-- ⚡ Flask backend with a `/get` chat endpoint and a `/health` health-check endpoint.
-- 🔐 API keys loaded securely from a `.env` file (not committed to git).
-- 🚀 Production-ready setup with Gunicorn (deployed on Render).
+- Medical question answering using retrieved reference passages.
+- Semantic search using 384-dimensional sentence embeddings and cosine similarity.
+- Google Gemini integration through LangChain.
+- Context-constrained prompts that instruct the model to acknowledge insufficient information and keep answers concise.
+- Responsive Bootstrap chat interface with message timestamps and avatars.
+- Flask backend with chat and health-check endpoints, input validation and basic error handling.
+- Persistent vector storage, allowing the application to reuse an existing index across sessions.
+- Environment-based API key configuration and a reproducible research notebook.
 
-## How It Works
+## System Architecture
 
-```
-User Question
-     │
-     ▼
-Flask  /get  endpoint
-     │
-     ▼
-Retriever (Pinecone, top-k = 3, cosine similarity)
-     │
-     ▼
-Retrieved context chunks  ──►  ChatPromptTemplate (system prompt + context + question)
-     │
-     ▼
-Google Gemini (temperature = 0)
-     │
-     ▼
-Concise answer returned to the chat UI
+### Document ingestion and indexing (one-time workflow)
+
+```mermaid
+flowchart TD
+    A[Medical reference PDF] --> B[PyPDFLoader and DirectoryLoader]
+    B --> C[Metadata filtering]
+    C --> D[Recursive text splitting]
+    D --> E[Hugging Face sentence embeddings]
+    E --> F[(Pinecone vector index)]
 ```
 
-**Indexing pipeline (run once):**
+### Question answering (runtime workflow)
 
+```mermaid
+flowchart TD
+    A[User / Chat interface] --> B[Flask backend]
+    B --> C[Question embedding]
+    C --> D[Pinecone similarity search]
+    D --> E[Top 3 context chunks]
+    E --> F[LangChain prompt and question]
+    F --> G[Google Gemini]
+    G --> H[Generated answer]
+    H --> A
 ```
-PDF (data/Medical_book.pdf)
-     │  PyPDFLoader + DirectoryLoader
-     ▼
-Metadata cleanup (keep only "source")
-     │  RecursiveCharacterTextSplitter (chunk 500 / overlap 20)
-     ▼
-HuggingFace embeddings (all-MiniLM-L6-v2, 384 dims)
-     │
-     ▼
-Pinecone index "medical-chatbot" (384 dims, cosine, AWS us-east-1 serverless)
-```
 
-## Tech Stack & Libraries Used
+The application connects to the existing Pinecone index at startup. Each question is embedded using the same embedding model used during indexing. The retrieved passages and user question are passed to Gemini through the RAG chain. The generated answer is returned to the chat interface.
 
-### Backend / AI
+## Technical Configuration
 
-| Library | Version | Purpose |
-|---|---|---|
-| `langchain` | 0.3.26 | Core framework for chains, prompts, and RAG orchestration |
-| `langchain-community` | 0.3.26 | PDF loaders, text splitters, HuggingFace embeddings integration |
-| `langchain-pinecone` | 0.2.8 | Pinecone vector store integration (`PineconeVectorStore`) |
-| `langchain-google-genai` | 2.1.5 | Google Gemini chat model integration (`ChatGoogleGenerativeAI`) |
-| `langchain-openai` | 0.3.24 | OpenAI integration (kept as a dependency/alternative LLM) |
-| `sentence-transformers` | 4.1.0 | Local embedding model `all-MiniLM-L6-v2` (384 dims) |
-| `pinecone` | via `langchain-pinecone` | Pinecone Python client (`Pinecone`, `ServerlessSpec`) |
-| `pypdf` | 5.6.1 | PDF parsing for `PyPDFLoader` |
-| `python-dotenv` | 1.1.0 | Loads API keys from `.env` |
-
-### Web / Server
-
-| Library | Version | Purpose |
-|---|---|---|
-| `flask` | 3.1.1 | Web application server and routing |
-| `gunicorn` | 23.0.0 | Production WSGI server (used in deployment) |
-
-### Frontend
-
-| Technology | Purpose |
+| Parameter | Configuration |
 |---|---|
-| HTML5 / Jinja2 templates | Chat page (`templates/chat.html`) |
-| Bootstrap 4.1.1 | Responsive chat card layout |
-| jQuery 3.2.1 / 3.3.1 | AJAX requests to `/get` and dynamic message rendering |
-| Font Awesome 5.5.0 | Send button and UI icons |
-| Custom CSS (`static/style.css`) | Chat bubbles, timestamps, avatars, gradient background |
+| Knowledge base | Gale Encyclopedia of Medicine, 637 pages |
+| Chunk size | 500 characters |
+| Chunk overlap | 20 characters |
+| Embedding model | `sentence-transformers/all-MiniLM-L6-v2` |
+| Vector dimensions | 384 |
+| Index name | `medical-chatbot` |
+| Similarity metric | Cosine |
+| Pinecone configuration | Serverless, AWS `us-east-1` |
+| Retrieval strategy | Similarity search |
+| Retrieved chunks | 3 |
+| Language model | Google Gemini Flash |
+| Temperature | 0 |
+| Answer length | Prompt requests a maximum of three sentences |
+| Local application port | 8080 (configurable) |
 
-### Tooling / Other
+## Technology Stack
 
-- **Jupyter Notebook** (`research/trials.ipynb`) — used for experimentation with PDF loading, chunking, embeddings, Pinecone, and the RAG chain.
-- **setuptools** (`setup.py`) — installs the project as a local package (`-e .`).
-- **Git / GitHub** — version control.
+| Technology / Library | Purpose |
+|---|---|
+| Python 3.10 | Core programming language |
+| Flask 3.1.1 | Web server and API routes |
+| LangChain 0.3.26 | RAG orchestration, chains and prompts |
+| langchain-community 0.3.26 | Document loaders and embedding integration |
+| langchain-pinecone 0.2.8 | Vector store integration |
+| langchain-google-genai | Gemini integration; use the working version in requirements.txt |
+| Sentence Transformers 4.1.0 | Local embedding generation |
+| PyPDF 5.6.1 | PDF text extraction |
+| python-dotenv 1.1.0 | Environment configuration |
+| Pinecone | Persistent vector database |
+| HTML5 / Jinja2 | Web templates |
+| Bootstrap 4.1.1 / CSS | Responsive chat interface |
+| JavaScript / jQuery | AJAX and dynamic message rendering |
+| Font Awesome 5.5.0 | Interface icons |
+| Jupyter Notebook | Research and experimentation |
+| Gunicorn 23.0.0 | Optional WSGI server for Linux/macOS |
+| Git / GitHub | Version control |
 
 ## Project Structure
 
-```
+```text
 Medical-Chatbot/
-│
-├── app.py                     # Flask app: loads Pinecone index, builds RAG chain, serves chat UI
-├── store_index.py             # One-time script: PDF → chunks → embeddings → Pinecone index
-├── setup.py                   # Package setup (medical_chatbot v0.1.0)
-├── requirements.txt           # Python dependencies
-├── template.sh                # Helper script to scaffold the project folders/files
-│
+├── app.py                  # Flask application and RAG pipeline
+├── store_index.py          # One-time vector indexing script
+├── setup.py                # Local package configuration
+├── requirements.txt        # Python dependencies
+├── template.sh             # Project scaffolding script
 ├── src/
 │   ├── __init__.py
-│   ├── helper.py              # PDF loading, metadata filtering, text splitting, embeddings
-│   └── prompt.py              # System prompt for the medical assistant
-│
+│   ├── helper.py           # PDF loading, splitting and embeddings
+│   └── prompt.py           # Medical assistant system prompt
 ├── templates/
-│   └── chat.html              # Chat UI (Bootstrap + jQuery + AJAX)
-│
+│   └── chat.html           # Chat interface
 ├── static/
-│   └── style.css              # Chat interface styling
-│
+│   └── style.css           # Interface styling
 ├── data/
-│   └── Medical_book.pdf       # Knowledge base (Gale Encyclopedia of Medicine)
-│
+│   └── Medical_book.pdf    # Medical reference material
 ├── research/
-│   └── trials.ipynb           # Experimentation notebook (end-to-end RAG pipeline)
-│
-├── .env                       # API keys (NOT committed — see .gitignore)
+│   └── trials.ipynb        # RAG experimentation notebook
+├── .env                    # Local secrets (never commit)
 ├── .gitignore
-├── LICENSE                    # Apache License 2.0
+├── LICENSE
 └── README.md
 ```
 
-## Requirements
+## Installation and Setup
 
-### Software
+### Prerequisites
 
-- **Python 3.10+** (the project was developed/run with Python 3.10)
-- **pip** and **venv** (or conda)
-- **Git** (optional, for cloning)
-- A **Pinecone account** (free tier works) — [pinecone.io](https://www.pinecone.io/)
-- A **Google AI Studio API key** for Gemini — [aistudio.google.com](https://aistudio.google.com/)
-- Internet connection (to download the embedding model on first run and to call Pinecone/Gemini APIs)
-- ~500 MB free disk space (dependencies + the 637-page PDF + downloaded embedding model)
+- Python 3.10 (the development environment used Python 3.10.22).
+- Git and Conda or a Python virtual environment.
+- Pinecone account and Google AI Studio API key.
+- Internet access for downloading the embedding model and calling cloud APIs.
+- CPU execution is supported; no GPU is required. Around 4 GB RAM or more is recommended for local development, with several GB of available disk space for dependencies and model caches.
 
-### API Keys
+### 1. Clone the repository
 
-| Key | Required | Used In | Purpose |
-|---|---|---|---|
-| `PINECONE_API_KEY` | ✅ Yes | `app.py`, `store_index.py` | Create/access the Pinecone vector index |
-| `GOOGLE_API_KEY` | ✅ Yes | `app.py` | Authenticate Google Gemini LLM |
-| `OPENAI_API_KEY` | ⚠️ Only for `store_index.py` | `store_index.py`, notebook | Present in the indexing script; not used by the Flask app at runtime |
+Copy the repository URL from GitHub's **Code** menu, then run:
 
-### Hardware
+```bash
+git clone <repository-url>
+cd Medical-Chatbot
+```
 
-- No GPU required — embeddings run on CPU (the model is small, ~80 MB).
-- Minimum ~4 GB RAM recommended.
+### 2. Create a Conda environment
 
-## Setup & Installation
+```bash
+conda create -n medibot python=3.10 -y
+conda activate medibot
+```
 
-1. **Clone the repository**
+Alternatively, use `python -m venv venv` and activate the environment for your operating system.
 
-   ```bash
-   git clone https://github.com/<your-username>/Medical-Chatbot.git
-   cd Medical-Chatbot
-   ```
+### 3. Install dependencies
 
-2. **Create and activate a virtual environment**
+```bash
+python -m pip install -r requirements.txt
+python -m pip check
+```
 
-   ```bash
-   # Windows
-   python -m venv venv
-   venv\Scripts\activate
-
-   # macOS / Linux
-   python3 -m venv venv
-   source venv/bin/activate
-   ```
-
-3. **Install dependencies**
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-   This also installs the project itself in editable mode (`-e .`) via `setup.py`.
-
-4. **Create the `.env` file** in the project root (see [Environment Variables](#environment-variables)).
+The `-e .` entry installs the project in editable mode using `setup.py`. Keep dependency versions consistent with the tested environment. Gunicorn is optional for local Windows execution.
 
 ## Environment Variables
 
-Create a file named `.env` in the project root:
+Create a `.env` file in the project root:
 
 ```env
-PINECONE_API_KEY=your_pinecone_api_key_here
-GOOGLE_API_KEY=your_google_gemini_api_key_here
-OPENAI_API_KEY=your_openai_api_key_here   # only needed by store_index.py
+PINECONE_API_KEY=your_pinecone_api_key
+GOOGLE_API_KEY=your_google_gemini_api_key
+PORT=8080
 ```
 
-> ⚠️ `.env` is listed in `.gitignore` — never commit real API keys.
+| Variable | Purpose |
+|---|---|
+| `PINECONE_API_KEY` | Authenticate with the vector database |
+| `GOOGLE_API_KEY` | Authenticate with Gemini |
+| `PORT` | Optional local server port |
 
-Optional:
-
-```env
-PORT=8080   # defaults to 8080 if not set
-```
+Obtain keys from [Pinecone](https://app.pinecone.io/) and [Google AI Studio](https://aistudio.google.com/apikey). Free-tier availability and quotas depend on the providers. Never commit real keys; ensure `.env` is excluded by `.gitignore`.
 
 ## Building the Vector Index
 
-Run this **once** (or whenever you change the source PDF) to populate Pinecone:
+Place an authorized copy of the medical reference PDF in `data/`. Before running the indexing script, ensure it only requires the Pinecone key and local Hugging Face embeddings; remove any obsolete API-key initialization from the script if present.
 
 ```bash
 python store_index.py
 ```
 
-What it does:
+The indexing workflow loads the PDF, retains source metadata, splits text into overlapping chunks, generates embeddings and uploads them to the `medical-chatbot` index. Wait until the index is ready and verify the vector count after ingestion.
 
-1. Loads all PDFs from `data/` (`Medical_book.pdf`).
-2. Strips metadata down to `source` only.
-3. Splits text into chunks of **500 characters** with **20 characters overlap**.
-4. Downloads/loads `sentence-transformers/all-MiniLM-L6-v2` embeddings (384 dims).
-5. Creates the Pinecone index `medical-chatbot` if it doesn't exist:
-   - Dimension: **384**
-   - Metric: **cosine**
-   - Spec: **Serverless (AWS, us-east-1)**
-6. Embeds all chunks and upserts them into the index.
-
-> Note: The index name is hard-coded as `medical-chatbot` in both `store_index.py` and `app.py` — keep them in sync if you rename it.
+**Run ingestion only when necessary.** Repeated uploads without stable vector IDs may create duplicate records. Normal application startup should reconnect using `PineconeVectorStore.from_existing_index()` rather than upload documents again. Keep the index name, embedding model and vector dimensions consistent between indexing and retrieval.
 
 ## Running the Application
 
-### Development
+From the project root, with the environment activated:
 
 ```bash
 python app.py
 ```
 
-The app starts on `http://localhost:8080` (or the port set via `PORT`).
+Open **[http://localhost:8080](http://localhost:8080)** in your browser. The app uses the configured `PORT` if provided.
 
-### Production (Gunicorn)
+For optional WSGI execution on Linux/macOS:
 
 ```bash
-gunicorn app:app
+gunicorn --bind 127.0.0.1:8080 --workers 1 --timeout 180 app:app
 ```
 
-Open the chat UI in your browser and start asking medical questions, e.g.:
-- *"What is acne?"*
-- *"What is Acromegaly and gigantism?"*
+The project is intended for local execution; public hosting is not required. Loading PyTorch and the embedding model may exceed memory limits on small cloud instances.
 
 ## API Endpoints
 
-| Method | Route | Description | Response |
-|---|---|---|---|
-| `GET` | `/` | Chat UI page | HTML (`templates/chat.html`) |
-| `GET` | `/health` | Health check | `{"status": "healthy"}` with HTTP 200 |
-| `GET`/`POST` | `/get` | Ask the chatbot a question (`msg` parameter) | Answer text, `400` if empty, `500` on error |
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | Renders the chat interface |
+| GET | `/health` | Returns health status as JSON |
+| GET / POST | `/get` | Accepts the `msg` parameter and returns answer text |
 
-**Example:**
+The chat endpoint returns HTTP 400 for empty input and HTTP 500 when request processing fails. Use POST for chat requests to avoid placing questions in URLs.
 
 ```bash
-curl "http://localhost:8080/get?msg=What%20is%20acne%3F"
+curl -X POST http://localhost:8080/get --data-urlencode "msg=What is acne?"
 ```
 
-## Deployment
+## Example Interaction
 
-The project includes Gunicorn and is configured for deployment on **Render** (commits: *"Configure flask application for render"*, *"Fix missing Gemini dependency for Render"*).
+**Question:** What is acne?
 
-General steps:
+**Observed prototype response:**
 
-1. Push the repository to GitHub.
-2. Create a new **Web Service** on [Render](https://render.com/).
-3. Build command: `pip install -r requirements.txt`
-4. Start command: `gunicorn app:app`
-5. Add environment variables `PINECONE_API_KEY` and `GOOGLE_API_KEY` in the Render dashboard.
-6. Deploy — the app binds to `0.0.0.0` and uses the platform-provided `PORT`.
+> Acne, medically known as acne vulgaris, is a common skin disease in which the sebaceous glands become inflamed. It is characterized by pimples on the face, chest, and back. This condition occurs when the pores of the skin become clogged with oil, dead skin cells, and bacteria.
+
+This example demonstrates successful answer generation, not clinical validation or proof of source grounding. Responses may vary. Other useful test questions include symptoms of diabetes, causes of asthma, and unrelated questions to evaluate refusal behavior.
 
 ## Research Notebook
 
-`research/trials.ipynb` contains the full experimentation workflow that the production code was derived from:
+`research/trials.ipynb` documents the experimental workflow: PDF extraction, metadata filtering, chunk generation, embedding dimensions, index creation, retrieval inspection, prompt construction and Gemini RAG testing.
 
-- Loading and inspecting the PDF documents
-- Metadata filtering
-- Text chunking and chunk counts
-- Generating embeddings and checking vector dimensions (384)
-- Creating and inspecting the Pinecone index
-- Testing the retriever (`k = 3`)
-- Building and testing the Gemini RAG chain end-to-end
+After restarting the kernel, rerun initialization cells and reconnect to the existing vector index. Skip ingestion cells unless rebuilding the knowledge base intentionally.
+
+## Limitations and Future Improvements
+
+### Current limitations
+
+- Answers depend on the quality, relevance and currency of the reference material.
+- PDF headers, footers and duplicate chunks can reduce retrieval quality.
+- The system prompt encourages grounded responses but cannot guarantee factual accuracy.
+- Hosted APIs require internet access and are subject to rate limits, quotas and latency.
+- Local embeddings require memory and disk space.
+- The prototype has not undergone clinical validation, comprehensive evaluation or production security testing.
+
+### Planned improvements
+
+- Clean PDF headers and footers; deduplicate chunks and use deterministic vector IDs.
+- Preserve page-level metadata and display source citations with answers.
+- Evaluate retrieval relevance, answer faithfulness, refusal behavior and response latency using a curated test set.
+- Explore hybrid search, reranking and alternative chunking strategies.
+- Add automated tests, request limits, privacy safeguards and medical safety handling.
+- Improve the interface and document reproducible performance benchmarks.
 
 ## License
 
-This project is licensed under the **Apache License 2.0** — see the [LICENSE](LICENSE) file for details.
+The project code is licensed under the **Apache License 2.0**; see [LICENSE](LICENSE). Third-party models, libraries and medical reference materials retain their respective licenses and copyright restrictions. Only redistribute the reference PDF if you have permission to do so.
 
 ## Author
 
 **Rohit Jha**
+
 - Email: rohit1604jha@gmail.com
 
 ---
 
-⭐ If you found this project useful, consider giving it a star on GitHub!
+If you find this project useful, consider starring the repository on GitHub.
